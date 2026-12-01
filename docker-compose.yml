@@ -1,0 +1,52 @@
+services:
+  origin:
+    build: .
+    image: ll-hls-origin:dev
+    ports:
+      - "8080:8080"
+    environment:
+      # Seconds a blocking playlist pull may wait before the origin answers 503.
+      HLS_WAIT_TIMEOUT: "8"
+      # Blocking pulls allowed at once. Pulls whose target is already available
+      # are served without a slot; uploads are never limited by this.
+      HLS_MAX_WAITERS: "4"
+      # Closed segments advertised in the rolling playlist.
+      HLS_WINDOW_SEGMENTS: "4"
+      HLS_PART_TARGET: "0.5"
+      HLS_DEFAULT_SEGMENT_DURATION: "2.0"
+      HLS_DATA_DIR: /data
+    volumes:
+      - hls-media:/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Optional demo stream: pushes a part every 0.5s and closes a segment every 2s.
+  pusher:
+    build: .
+    image: ll-hls-origin:dev
+    depends_on:
+      origin:
+        condition: service_healthy
+    command:
+      - python
+      - -m
+      - tools.push_demo
+      - --url
+      - http://origin:8080
+      - --segment-seconds
+      - "2"
+      - --part-seconds
+      - "0.5"
+    profiles: ["demo"]
+    restart: "no"
+
+volumes:
+  hls-media:
